@@ -198,7 +198,10 @@ final class SessionNavigationIntegrationTests: XCTestCase {
             (.init(kind: .embeddedTerminal, name: "Claude"), .unknown, .embeddedTerminal("Claude")),
             (.init(kind: .embeddedTerminal, name: "Claude"), .desktop, .embeddedTerminal("Claude")),
             (.init(kind: .embeddedTerminal, name: "Codex"), .unknown, .embeddedTerminal("Codex")),
-            (.init(kind: .terminal, name: "ghostty"), .unknown, .terminalUnsupported("Ghostty")),
+            // Issue #1: Ghostty has a route, but without the session's device there is no tab to pick.
+            (.init(kind: .terminal, name: "Ghostty"), .unknown, .terminalTabUnavailable),
+            (.init(kind: .terminal, name: "ghostty"), .unknown, .terminalTabUnavailable),
+            (.init(kind: .terminal, name: "WezTerm"), .unknown, .terminalUnsupported("WezTerm")),
             (.init(kind: .application, name: "Cursor"), .unknown, .hostUnsupported("Cursor")),
         ]
         for (host, client, expected) in cases {
