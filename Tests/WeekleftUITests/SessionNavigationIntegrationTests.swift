@@ -176,6 +176,39 @@ final class SessionNavigationIntegrationTests: XCTestCase {
         XCTAssertNil(error)
     }
 
+    /// Issue #1：用操作者自备的 Ghostty 分屏做可选实机检查。
+    /// JSON: {"clientPID": <该分屏中某个进程的 pid>, "tty": "/dev/ttysNNN"}。
+    /// 目标可放在后方窗口、未选中的标签或未聚焦的分屏；测试会切换过去并核对 tty。
+    @MainActor func testExplicitGhosttyFixtureSelectsTheSessionsWindowTabAndSplit() async throws {
+        guard let path = ProcessInfo.processInfo.environment["LUNAVECT_GHOSTTY_NAVIGATION_FIXTURE"] else {
+            throw XCTSkip("Explicit opt-in required: focuses an operator-owned Ghostty split")
+        }
+        SessionNavigation.allowsLiveSystemInTests = true
+        defer { SessionNavigation.allowsLiveSystemInTests = false }
+        struct Fixture: Decodable { let clientPID: Int32; let tty: String }
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+        let location = try XCTUnwrap(SessionProcess.terminalLocation(parentPID: fixture.clientPID, termProgram: "ghostty"))
+        XCTAssertEqual(location.tty, fixture.tty)
+        XCTAssertEqual(location.app, "Ghostty")
+        var row = AgentSession(provider: .claude, sessionID: "01234567-89ab-cdef-0123-456789abcdef", title: "Fixture", cwd: "/tmp",
+                               client: .terminal, phase: .running, updatedAt: Date(), observedAt: Date(), evidence: .hook)
+        row.terminalTTY = location.tty; row.terminalApp = location.app
+        let environment = TerminalFocusEnvironment(isRunning: { bundle in
+            await MainActor.run { !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty }
+        }, occupancy: { _, _, _ in .unknown }) // 夹具进程不必是 provider 运行时
+        let focused = try await TerminalLocation.focusSession(row, environment: environment)
+        XCTAssertTrue(focused)
+        try await Task.sleep(for: .seconds(1))
+        let script = try XCTUnwrap(NSAppleScript(source: """
+        tell application "Ghostty"
+            return tty of focused terminal of selected tab of front window is "\(fixture.tty)"
+        end tell
+        """))
+        var error: NSDictionary?
+        XCTAssertTrue(script.executeAndReturnError(&error).booleanValue, "The session's own window, tab and split must be selected")
+        XCTAssertNil(error)
+    }
+
     /// Decision 28.09: a limits check run by hand is explained, never opened, whatever
     /// origin it has; a row in a place without a route names that place before any
     /// generic route (Terminal launch, Claude Desktop link) is tried.
